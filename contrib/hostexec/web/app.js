@@ -46,14 +46,10 @@ export function shellWord(arg) {
 
 export const commandLine = (argv) => argv.map(shellWord).join(" ");
 
-export function takeToken(location, history) {
+// The token, from the link's fragment, which stays in the address bar so that
+// a reload or a bookmark opens the page again. Never kept in storage.
+export function readToken(location) {
   const fragment = location.hash;
-  // Before any request or rendering. Never kept in storage.
-  try {
-    history.replaceState(null, "", location.pathname);
-  } catch {
-    return "";
-  }
   return /^#[0-9a-f]{64}$/.test(fragment) ? fragment.slice(1) : "";
 }
 
@@ -81,7 +77,7 @@ export function record(value) {
 }
 
 function main() {
-  const token = takeToken(window.location, window.history);
+  const token = readToken(window.location);
   const list = document.getElementById("pending");
   const status = document.getElementById("status");
   const icon = document.getElementById("icon");

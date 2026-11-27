@@ -182,6 +182,20 @@ console.log(JSON.stringify([commandLine(argv), argv.map(visible)]));
                              check=True, capture_output=True, text=True).stdout
         self.assertEqual(json.loads(out), [command_line(self.ARGV), [visible(a) for a in self.ARGV]])
 
+    @unittest.skipUnless(shutil.which('node'), 'needs node')
+    def test_the_token_is_read_from_the_link_and_stays_there(self):
+        token = 'ab' * 32
+        script = f'''
+import {{ readToken }} from {json.dumps((ROOT / 'web/app.js').as_uri())};
+const location = {{ hash: process.argv[1], pathname: '/' }};
+console.log(JSON.stringify([readToken(location), location.hash]));
+'''
+        for fragment, expected in [('#' + token, token), ('', ''), ('#' + token[:-1], ''), ('#' + token.upper(), '')]:
+            with self.subTest(fragment=fragment):
+                out = subprocess.run(['node', '--input-type=module', '-e', script, fragment],
+                                     check=True, capture_output=True, text=True).stdout
+                self.assertEqual(json.loads(out), [expected, fragment])
+
 
 
 class ServiceTest(unittest.TestCase):
