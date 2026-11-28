@@ -62,8 +62,6 @@ RUN if [ -x /opt/code-server/bin/code-server ]; then \
       && test -n "$(find /opt/code-server/extensions -maxdepth 1 -iname 'anthropic.claude-code-*')" \
       && rm -rf /tmp/code-server-install; \
     fi
-RUN npm install -g @anthropic-ai/claude-code@2.1.295 \
-    && npm cache clean --force
 # The entrypoint puts these hooks in managed-settings.d when the sumi service runs.
 COPY --from=sumi /sumi /usr/local/bin/sumi
 RUN sumi init --agent claude --server /run/sumi/mask.sock --shell /bin/bash --settings /tmp/sumi/settings.json \
@@ -144,6 +142,11 @@ RUN --mount=type=bind,from=global-setup,target=/tmp/workspace-config \
     if [ -f /tmp/workspace-config/global-agent-setup.sh ]; then sh -eu /tmp/workspace-config/global-agent-setup.sh; fi
 RUN --mount=type=bind,from=workspace-setup,target=/tmp/workspace-config \
     if [ -f /tmp/workspace-config/agent-setup.sh ]; then sh -eu /tmp/workspace-config/agent-setup.sh; fi
+# Claude Code after everything that takes long, so that its frequent updates
+# rebuild only this and the core files below. agent-setup.sh runs without it;
+# nothing above needs it (sumi init only writes its settings).
+RUN npm install -g @anthropic-ai/claude-code@2.1.295 \
+    && npm cache clean --force
 # With an OAuth token, an unfinished onboarding makes the CLI check
 # platform.claude.com, which the proxy does not allow, and refuse to start.
 # /workspace is trusted up front: the container and the proxy are the
