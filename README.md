@@ -208,6 +208,7 @@ devcontainer up --remove-existing-container
 
 - ツールは、導入手順を`agent-setup.sh`に書きます。このスクリプトはagentのimageをビルドするときにホストでrootとして実行されるので、package registryにも接続できます。
   - すべてのリポジトリで使うツールは、ホストの`~/.config/claude-devcontainer/agent-setup.sh`に書きます。リポジトリの`agent-setup.sh`より先に実行します。起動処理が`.devcontainer/.generated/`へコピーしてビルドに渡すので、agentからも読めます。秘密は書かないでください。
+  - Claude Codeは`agent-setup.sh`の後に入れるので、`agent-setup.sh`の中では`claude`コマンドを使えません。そのかわり、Claude Codeの版が変わっても`agent-setup.sh`は実行し直しません。
 - 環境変数は、`claude.toml`の`agent.env`に書きます。globalの`claude.toml`、リポジトリ、`claude.local.toml`の値は、変数の名前ごとに混ざります。値はそのまま渡り、`$`も展開しません。`HTTP_PROXY`など、Composeがagentに設定する名前と、`proxy.hosts`の`env`の名前は書けません。agentから読めるので、秘密は書かないでください。
 
   ```toml
