@@ -41,7 +41,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker-cli /usr/local/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cli-plugins/
-# Before Claude Code, so that its frequent updates do not unpack this again.
 RUN --mount=type=bind,from=editor-code-server,target=/tmp/editor-code-server \
     archive=/tmp/editor-code-server/code-server.tar.gz \
     && if [ -f "$archive" ]; then \
@@ -142,11 +141,8 @@ RUN --mount=type=bind,from=global-setup,target=/tmp/workspace-config \
     if [ -f /tmp/workspace-config/global-agent-setup.sh ]; then sh -eu /tmp/workspace-config/global-agent-setup.sh; fi
 RUN --mount=type=bind,from=workspace-setup,target=/tmp/workspace-config \
     if [ -f /tmp/workspace-config/agent-setup.sh ]; then sh -eu /tmp/workspace-config/agent-setup.sh; fi
-# Claude Code after everything that takes long, so that its frequent updates
-# rebuild only this and the core files below. agent-setup.sh runs without it;
-# nothing above needs it (sumi init only writes its settings).
-RUN npm install -g @anthropic-ai/claude-code@2.1.295 \
-    && npm cache clean --force
+# No Claude Code: the host's is mounted at /usr/local/bin/claude
+# (scripts/claude_binary.py), so that updating it rebuilds nothing.
 # With an OAuth token, an unfinished onboarding makes the CLI check
 # platform.claude.com, which the proxy does not allow, and refuse to start.
 # /workspace is trusted up front: the container and the proxy are the

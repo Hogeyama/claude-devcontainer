@@ -208,7 +208,7 @@ devcontainer up --remove-existing-container
 
 - ツールは、導入手順を`agent-setup.sh`に書きます。このスクリプトはagentのimageをビルドするときにホストでrootとして実行されるので、package registryにも接続できます。
   - すべてのリポジトリで使うツールは、ホストの`~/.config/claude-devcontainer/agent-setup.sh`に書きます。リポジトリの`agent-setup.sh`より先に実行します。起動処理が`.devcontainer/.generated/`へコピーしてビルドに渡すので、agentからも読めます。秘密は書かないでください。
-  - Claude Codeは`agent-setup.sh`の後に入れるので、`agent-setup.sh`の中では`claude`コマンドを使えません。そのかわり、Claude Codeの版が変わっても`agent-setup.sh`は実行し直しません。
+  - Claude Codeはimageに入れず、起動時にホストのものを`/usr/local/bin/claude`へ読み取り専用でマウントします（[Claude Codeの版](#claude-codeの版)）。そのため、`agent-setup.sh`の中では`claude`コマンドを使えません。
 - 環境変数は、`claude.toml`の`agent.env`に書きます。globalの`claude.toml`、リポジトリ、`claude.local.toml`の値は、変数の名前ごとに混ざります。値はそのまま渡り、`$`も展開しません。`HTTP_PROXY`など、Composeがagentに設定する名前と、`proxy.hosts`の`env`の名前は書けません。agentから読めるので、秘密は書かないでください。
 
   ```toml
@@ -246,6 +246,16 @@ env = ["NOTION_API_KEY"]
 - 自分だけが使う接続先（Redmineなど）は、`claude.local.toml`の`proxy.hosts`に書きます。詳しくは[ホストだけの接続先を追加する](docs/network-policy.md#ホストだけの接続先を追加する)を参照してください。
 - 社内CAの証明書を使う接続先がある場合は、CA証明書のパスを`proxy.ca`に書きます。詳しくは[社内CAを信頼させる](docs/network-policy.md#社内caを信頼させる)を参照してください。
 - claude.aiのコネクタは、使うもののIDを`claude.local.toml`の`proxy.connectors`に書きます。IDはアカウントごとに違います。詳しくは[claude.aiのコネクタを使う](docs/network-policy.md#claudeaiのコネクタを使う)を参照してください。
+
+### Claude Codeの版
+
+agentのClaude Codeはimageに入れず、`up`のたびにホストで決めて、`/usr/local/bin/claude`へ読み取り専用でマウントします。Claude Codeを更新してもimageはビルドし直さず、次の`up`でコンテナを作り直すだけです。
+
+1. `claude.toml`の`agent.claude`にファイルを書けば、それを使います（agentのCPU用のLinux版）。
+2. ホストの`claude`が、そのままagentで動くもの（Linuxのネイティブ版）なら、それを使います。
+3. それ以外（macOSや、npmで入れたもの）は、ホストの`claude`と同じ版のLinux版を、ネイティブ版のインストーラーと同じ配布元から取得し、配布元のチェックサムと照合してから使います。ホストに`claude`がなければstable版を使います。取得したものは`~/.local/share/claude-devcontainer/claude/`に置き、次からはそれを使います。
+
+agentの中では自動更新を止めています。ホストのClaude Codeを更新したら、`up`し直してください。
 
 ### ホストの設定を引き継ぐ
 

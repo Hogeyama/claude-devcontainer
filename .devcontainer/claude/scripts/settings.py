@@ -55,6 +55,7 @@ import tomllib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import layout  # noqa: E402
+import claude_binary  # noqa: E402
 
 # The workspace root (scripts/layout.py).
 ROOT = layout.workspace_root()
@@ -63,7 +64,8 @@ CONFIG = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'c
 # {table: {key: default}}; the defaults also give each setting's type.
 DEFAULTS = {
     'git': {'isolation': 'clone', 'shared_hidden_paths': [], 'inherit_remotes': True},
-    'agent': {'uid': 1000, 'gid': 1000, 'extra_path': [], 'env': {}, 'share_projects': False, 'mounts': {}},
+    'agent': {'uid': 1000, 'gid': 1000, 'extra_path': [], 'env': {}, 'share_projects': False, 'mounts': {},
+              'claude': ''},
     'acp': {'enabled': False, 'version': '0.90.0'},
     'docker': {'enabled': False, 'images': {}, 'shared_base': '', 'map_agent_ids': True},
     'nix': {'enabled': False, 'ref': 'HEAD', 'shell': ''},
@@ -434,7 +436,7 @@ def load(root=ROOT):
         data = read(source)
         check(data, str(source))
         # Resolve relative file paths against the file that supplied them.
-        for table, key in (('sumi', 'secrets'), ('proxy', 'ca')):
+        for table, key in (('sumi', 'secrets'), ('proxy', 'ca'), ('agent', 'claude')):
             value = data.get(table, {}).get(key)
             if value:
                 data[table][key] = str(resolve(value, source.parent))
@@ -474,6 +476,7 @@ def load(root=ROOT):
         raise ValueError('acp.enabled: needs git.isolation = "shared" or "unsafe_shared"')
     settings['sumi']['secrets'] = resolve(settings['sumi']['secrets'], directory)
     settings['proxy']['ca'] = settings['proxy']['ca'] and resolve(settings['proxy']['ca'], directory)
+    settings['agent']['claude'] = settings['agent']['claude'] and str(resolve(settings['agent']['claude'], directory))
     # ~ may bring them in, and settings.env cannot hold them.
     for name, path in (('sumi.secrets', settings['sumi']['secrets']), ('proxy.ca', settings['proxy']['ca'])):
         if "'" in str(path) or '\n' in str(path):
@@ -914,6 +917,10 @@ def workspace_compose(settings, root, environ=os.environ):
         dind = dind_shared_mounts(mounts)
     elif git := host_git_dir(root):
         mounts += host_git_mounts(root, git)
+    # Claude Code, which the image lacks so that updating it rebuilds nothing.
+    claude = claude_binary.resolve(settings['agent']['claude'])
+    mounts.append({'type': 'bind', 'source': str(claude), 'target': '/usr/local/bin/claude', 'read_only': True,
+                   'bind': {'create_host_path': False}})
     if settings['nix']['enabled']:
         mounts.append({'type': 'bind', 'source': '/nix/store', 'target': '/nix/store',
                        'read_only': True, 'bind': {'create_host_path': False}})

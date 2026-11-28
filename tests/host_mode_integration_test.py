@@ -1,5 +1,6 @@
 """Compose reads the host mode's state directory; no daemon needed."""
 import json
+import platform
 import os
 from pathlib import Path
 import shutil
@@ -29,6 +30,12 @@ class HostModeComposeTest(unittest.TestCase):
         (self.repo / '.devcontainer').mkdir()
         (self.repo / '.devcontainer/claude.toml').write_text('[docker]\nenabled = true\n')
         self.state = self.top / 'state'
+        # Claude Code for the agent as agent.claude names it, whatever this host has.
+        claude = self.top / 'claude'
+        machine = 183 if platform.machine().lower() in ('aarch64', 'arm64') else 62
+        claude.write_bytes(b'\x7fELF\x02\x01\x01' + bytes(11) + machine.to_bytes(2, 'little') + bytes(44))
+        (self.top / 'config/claude-devcontainer').mkdir(parents=True)
+        (self.top / 'config/claude-devcontainer/claude.toml').write_text(f'[agent]\nclaude = "{claude}"\n')
         self.env = dict(environment(), XDG_CONFIG_HOME=str(self.top / 'config'),
                         XDG_STATE_HOME=str(self.top / 'xdg-state'),
                         CLAUDE_DEVCONTAINER_WORKSPACE=str(self.repo),
@@ -47,6 +54,11 @@ class HostModeComposeTest(unittest.TestCase):
 
     def test_project_is_named_after_the_workspace(self):
         self.assertEqual(self.config()['name'], 'claude-repo')
+
+    def test_agent_runs_the_named_claude(self):
+        volumes = self.config()['services']['agent']['volumes']
+        self.assertIn(('bind', str(self.top / 'claude'), '/usr/local/bin/claude', True),
+                      [(v['type'], v['source'], v['target'], v.get('read_only', False)) for v in volumes])
 
     def test_agent_knows_the_hosts_folder(self):
         environment = self.config()['services']['agent']['environment']

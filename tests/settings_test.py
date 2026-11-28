@@ -35,6 +35,12 @@ class SettingsTest(unittest.TestCase):
         patcher = mock.patch.object(settings, 'CONFIG', self.root / 'user-config')
         patcher.start()
         self.addCleanup(patcher.stop)
+        # The host's claude, whatever this host has (tests/claude_binary_test.py checks the choice).
+        self.claude = self.root / 'claude'
+        self.claude.write_bytes(b'claude')
+        patcher = mock.patch.object(settings.claude_binary, 'resolve', return_value=self.claude)
+        self.resolve = patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_user_path_resolves_profile_links_and_quotes_shell_values(self):
         settings.CONFIG.mkdir()
@@ -104,7 +110,7 @@ class SettingsTest(unittest.TestCase):
     def test_defaults(self):
         loaded = self.load()
         self.assertEqual(loaded['git'], {'isolation': 'clone', 'shared_hidden_paths': [], 'inherit_remotes': True})
-        self.assertEqual(loaded['agent'], {'uid': 1000, 'gid': 1000, 'extra_path': [], 'env': {}, 'share_projects': False, 'mounts': {}})
+        self.assertEqual(loaded['agent'], {'uid': 1000, 'gid': 1000, 'extra_path': [], 'env': {}, 'share_projects': False, 'mounts': {}, 'claude': ''})
         self.assertEqual(loaded['acp'], {'enabled': False, 'version': '0.90.0'})
         self.assertEqual(loaded['docker'], {'enabled': False, 'images': [], 'shared_base': '', 'map_agent_ids': True})
         self.assertEqual(loaded['nix'], {'enabled': False, 'ref': 'HEAD', 'shell': ''})
@@ -123,11 +129,11 @@ class SettingsTest(unittest.TestCase):
             '[proxy]\nca = "cert.pem"\n')
         self.write('claude.toml', '[agent]\ngid = 2345\n')
         loaded = self.load()
-        self.assertEqual(loaded['agent'], {'uid': 1234, 'gid': 2345, 'extra_path': ['/global/bin'], 'env': {}, 'share_projects': False, 'mounts': {}})
+        self.assertEqual(loaded['agent'], {'uid': 1234, 'gid': 2345, 'extra_path': ['/global/bin'], 'env': {}, 'share_projects': False, 'mounts': {}, 'claude': ''})
         self.assertEqual(loaded['proxy']['ca'], settings.CONFIG / 'cert.pem')
         self.write('claude.local.toml', '[agent]\ngid = 3456\nextra_path = []\n[proxy]\nca = "local.pem"\n')
         loaded = self.load()
-        self.assertEqual(loaded['agent'], {'uid': 1234, 'gid': 3456, 'extra_path': [], 'env': {}, 'share_projects': False, 'mounts': {}})
+        self.assertEqual(loaded['agent'], {'uid': 1234, 'gid': 3456, 'extra_path': [], 'env': {}, 'share_projects': False, 'mounts': {}, 'claude': ''})
         self.assertEqual(loaded['proxy']['ca'], self.root / '.devcontainer/local.pem')
 
     def test_local_merges_tables_and_replaces_values(self):
@@ -135,7 +141,7 @@ class SettingsTest(unittest.TestCase):
         self.write('claude.local.toml', '[docker]\nshared_base = "b"\n[agent]\ngid = 1002\n')
         loaded = self.load()
         self.assertEqual(loaded['docker'], {'enabled': True, 'images': [], 'shared_base': 'b', 'map_agent_ids': True})
-        self.assertEqual(loaded['agent'], {'uid': 1001, 'gid': 1002, 'extra_path': [], 'env': {}, 'share_projects': False, 'mounts': {}})
+        self.assertEqual(loaded['agent'], {'uid': 1001, 'gid': 1002, 'extra_path': [], 'env': {}, 'share_projects': False, 'mounts': {}, 'claude': ''})
 
     def test_local_replaces_each_host_as_a_whole(self):
         self.write('claude.toml', GITHUB + '[proxy.hosts."other.example.com"]\nroutes = ["/"]\n')
@@ -270,6 +276,16 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(list(compose['volumes']), ['dind-shared-common.map-1000-1000-10'])
         lowerdir = compose['volumes']['dind-shared-common.map-1000-1000-10']['driver_opts']['o'].split(',')[0]
         self.assertEqual(lowerdir, 'lowerdir=' + ':'.join(str(paths['gens'] / name) for name in ('10', '2', '1', '0')))
+
+    def test_agent_runs_the_hosts_claude(self):
+        mounts = json.loads((self.generate() / 'workspace.compose.yaml').read_text())['services']['agent']['volumes']
+        self.assertIn({'type': 'bind', 'source': str(self.claude), 'target': '/usr/local/bin/claude', 'read_only': True,
+                       'bind': {'create_host_path': False}}, mounts)
+        self.resolve.assert_called_with('')
+        # agent.claude, relative to the file that names it.
+        self.write('claude.toml', '[agent]\nclaude = "bin/claude"\n')
+        self.generate()
+        self.resolve.assert_called_with(str((self.root / '.devcontainer/bin/claude').resolve()))
 
     def test_agent_knows_the_hosts_folder(self):
         compose = json.loads((self.generate() / 'workspace.compose.yaml').read_text())

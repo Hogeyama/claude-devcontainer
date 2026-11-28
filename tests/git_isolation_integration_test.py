@@ -53,7 +53,7 @@ class GitIsolationIntegrationTest(unittest.TestCase):
         self.initial = self.git('rev-parse', 'HEAD').stdout.strip()
         scripts = self.host / '.devcontainer/claude/scripts'
         scripts.mkdir(parents=True)
-        for name in ('workspace-source.py', 'git-agent.py', 'layout.py', 'settings.py'):
+        for name in ('workspace-source.py', 'git-agent.py', 'layout.py', 'settings.py', 'claude_binary.py'):
             shutil.copy(CORE / 'scripts' / name, scripts / name)
         (scripts.parent / 'proxy').mkdir()
         shutil.copy(CORE / 'proxy/policy.py', scripts.parent / 'proxy/policy.py')
