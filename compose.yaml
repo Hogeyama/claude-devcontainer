@@ -67,6 +67,9 @@ services:
       # an OAuth token, not an API key, so that it counts as a claude.ai login
       # and offers Artifacts.
       CLAUDE_CODE_OAUTH_TOKEN: managed-by-proxy
+      # The host's Claude Code, mounted read-only (scripts/claude_binary.py):
+      # the next `up` takes the host's next version.
+      DISABLE_AUTOUPDATER: "1"
     # The workspace's own dummies, such as GH_TOKEN: env of each host in
     # proxy.hosts of claude.toml.
     env_file:
