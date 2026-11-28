@@ -32,16 +32,18 @@ class ClaudeBinaryTest(unittest.TestCase):
         path.chmod(0o755)
         return path
 
-    def releases(self, version='2.1.300', binary=b'linux claude'):
-        """A fake release server: the stable channel, a manifest, the binary; and what was fetched."""
+    def releases(self, version='2.1.300', binary=b'linux claude', base=None):
+        """A fake release server at base (the first of RELEASES): the stable
+        channel, a manifest, the binary; and what was fetched."""
+        base = base or claude_binary.RELEASES[0]
         self.fetched = []
         manifest = {'version': version, 'platforms': {
             'linux-x64': {'checksum': hashlib.sha256(binary).hexdigest()},
             'linux-arm64': {'checksum': hashlib.sha256(binary).hexdigest()}}}
-        pages = {f'{claude_binary.RELEASES}/stable': version.encode(),
-                 f'{claude_binary.RELEASES}/{version}/manifest.json': json.dumps(manifest).encode(),
-                 f'{claude_binary.RELEASES}/{version}/linux-x64/claude': binary,
-                 f'{claude_binary.RELEASES}/{version}/linux-arm64/claude': binary}
+        pages = {f'{base}/stable': version.encode(),
+                 f'{base}/{version}/manifest.json': json.dumps(manifest).encode(),
+                 f'{base}/{version}/linux-x64/claude': binary,
+                 f'{base}/{version}/linux-arm64/claude': binary}
 
         def get(url, out=None):
             self.fetched.append(url)
@@ -83,7 +85,7 @@ class ClaudeBinaryTest(unittest.TestCase):
         self.assertEqual(path, self.cache / '2.1.300-linux-arm64/claude')
         self.assertEqual(path.read_bytes(), b'linux claude')
         self.assertTrue(path.stat().st_mode & 0o111)
-        self.assertNotIn(f'{claude_binary.RELEASES}/stable', self.fetched)
+        self.assertFalse([url for url in self.fetched if url.endswith('/stable')])
         # Kept: the next up downloads nothing.
         self.fetched.clear()
         self.assertEqual(claude_binary.resolve('', 'arm64', host=lambda: host, cache=self.cache, get=get), path)
@@ -93,6 +95,18 @@ class ClaudeBinaryTest(unittest.TestCase):
         get = self.releases('2.1.326')
         path = claude_binary.resolve('', 'x86_64', host=lambda: None, cache=self.cache, get=get)
         self.assertEqual(path, self.cache / '2.1.326-linux-x64/claude')
+
+    def test_the_bucket_when_the_installers_name_serves_nothing(self):
+        get = self.releases('2.1.326', base=claude_binary.RELEASES[1])
+        path = claude_binary.resolve('', 'x86_64', host=lambda: None, cache=self.cache, get=get)
+        self.assertEqual(path.read_bytes(), b'linux claude')
+        self.assertEqual(self.fetched[0], f'{claude_binary.RELEASES[0]}/stable')
+        self.assertTrue(all(url.startswith(claude_binary.RELEASES[1]) for url in self.fetched[1:2]))
+
+    def test_names_each_source_when_none_serves(self):
+        get = self.releases(base='https://elsewhere.example')
+        with self.assertRaisesRegex(ValueError, 'downloads.claude.ai.*storage.googleapis.com'):
+            claude_binary.resolve('', 'x86_64', host=lambda: None, cache=self.cache, get=get)
 
     def test_refuses_a_download_that_does_not_match_its_checksum(self):
         get = self.releases('2.1.326')

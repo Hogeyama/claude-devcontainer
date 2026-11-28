@@ -25,7 +25,11 @@ import urllib.request
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import layout  # noqa: E402
 
-RELEASES = ('https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/'
+# Where the native installer gets Claude Code, the same layout at each: the
+# name that claude.ai/install.sh now points to, then the bucket behind it,
+# which earlier installers named. Neither is a documented API.
+RELEASES = ('https://downloads.claude.ai/claude-code-releases',
+            'https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/'
             'claude-code-releases')
 CACHE = layout.DATA / 'claude'
 VERSION = re.compile(r'\d+\.\d+\.\d+')
@@ -84,16 +88,28 @@ def download(version, release, cache=CACHE, get=fetch):
     target = cache / f'{version}-{release}' / 'claude'
     if target.is_file():
         return target
+    errors = []
+    for base in RELEASES:
+        try:
+            return download_from(base, version, release, target, get)
+        except OSError as error:
+            errors.append(f'{base}: {error}')
+    raise ValueError(f'cannot download Claude Code {version} for {release}: {"; ".join(errors)}')
+
+
+def download_from(base, version, release, target, get):
+    """The release from base, checked against base's manifest; OSError when base
+    does not serve it, ValueError when what it serves does not match."""
     try:
-        manifest = json.loads(get(f'{RELEASES}/{version}/manifest.json'))
+        manifest = json.loads(get(f'{base}/{version}/manifest.json'))
         checksum = manifest['platforms'][release]['checksum']
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        raise ValueError(f'cannot get the manifest of Claude Code {version}: {error}') from None
+    except (ValueError, KeyError, TypeError) as error:
+        raise OSError(f'no manifest for {release}: {error}') from None
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_name(f'.claude-{os.getpid()}')
     try:
         with open(temporary, 'wb') as out:
-            get(f'{RELEASES}/{version}/{release}/claude', out)
+            get(f'{base}/{version}/{release}/claude', out)
         digest = hashlib.sha256()
         with open(temporary, 'rb') as file:
             for chunk in iter(lambda: file.read(1024 * 1024), b''):
@@ -102,8 +118,6 @@ def download(version, release, cache=CACHE, get=fetch):
             raise ValueError(f'Claude Code {version} for {release} does not match its manifest\'s checksum')
         temporary.chmod(0o755)
         temporary.replace(target)
-    except OSError as error:
-        raise ValueError(f'cannot download Claude Code {version} for {release}: {error}') from None
     finally:
         temporary.unlink(missing_ok=True)
     return target
@@ -130,7 +144,14 @@ def resolve(configured='', machine=None, host=host_claude, cache=CACHE, get=fetc
 
 
 def fetch_stable(get=fetch):
-    version = get(f'{RELEASES}/stable').decode().strip()
-    if not VERSION.fullmatch(version):
-        raise ValueError(f'unexpected version {version!r}')
-    return version
+    errors = []
+    for base in RELEASES:
+        try:
+            version = get(f'{base}/stable').decode().strip()
+        except OSError as error:
+            errors.append(f'{base}: {error}')
+            continue
+        if VERSION.fullmatch(version):
+            return version
+        errors.append(f'{base}: unexpected version {version[:40]!r}')
+    raise ValueError('; '.join(errors))
